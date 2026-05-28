@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx'
 import { CORE_SUBJECTS, buildExamDetail } from './subjects'
 
 const NAME_HEADERS = ['姓名', '学生姓名', '名字', 'name', 'student']
+const ID_HEADERS = ['学号', '学生学号', 'id', 'studentid', 'student_id']
 
 const TOTAL_HEADER_KEYWORDS = [
   '总分',
@@ -29,7 +30,10 @@ export function parseGradeExcel(file) {
         }
 
         const examNames = []
-        /** name -> examName -> examDetail */
+        /**
+         * 学生合并键：优先学号，其次姓名
+         * Map<studentKey, { id: string|null, name: string, exams: Record<examName, detail> }>
+         */
         const studentMap = new Map()
 
         workbook.SheetNames.forEach((sheetName) => {
@@ -47,9 +51,25 @@ export function parseGradeExcel(file) {
           if (!sheetRows.length) return
 
           examNames.push(examName)
-          sheetRows.forEach(({ name, detail }) => {
-            if (!studentMap.has(name)) studentMap.set(name, {})
-            studentMap.get(name)[examName] = detail
+          sheetRows.forEach(({ id, name, detail }) => {
+            const studentKey = String(id || name).trim()
+            if (!studentKey) return
+
+            if (!studentMap.has(studentKey)) {
+              studentMap.set(studentKey, {
+                id: id ? String(id) : null,
+                name: String(name),
+                exams: {},
+              })
+            } else {
+              // 如果之前没有学号，这次有学号，用学号补齐（不改变 key）
+              const cur = studentMap.get(studentKey)
+              if (!cur.id && id) cur.id = String(id)
+              // 若之前名字为空或更短，这里用更“像名字”的值覆盖
+              if (!cur.name && name) cur.name = String(name)
+            }
+
+            studentMap.get(studentKey).exams[examName] = detail
           })
         })
 
@@ -62,9 +82,10 @@ export function parseGradeExcel(file) {
           return
         }
 
-        const rows = [...studentMap.entries()].map(([name, exams]) => ({
-          name,
-          exams,
+        const rows = [...studentMap.values()].map((s) => ({
+          id: s.id,
+          name: s.name,
+          exams: s.exams,
         }))
 
         if (!rows.length) {
@@ -84,7 +105,7 @@ export function parseGradeExcel(file) {
 }
 
 /**
- * @returns {{ name: string, detail: object }[]}
+ * @returns {{ id: string|null, name: string, detail: object }[]}
  */
 function parseOneSheet(matrix) {
   if (!matrix?.length) return []
@@ -92,7 +113,14 @@ function parseOneSheet(matrix) {
   const headerInfo = findHeaderRow(matrix)
   if (!headerInfo) return []
 
-  const { headerRowIndex, nameColIndex, totalColIndex, subjectCols, headers } =
+  const {
+    headerRowIndex,
+    nameColIndex,
+    idColIndex,
+    totalColIndex,
+    subjectCols,
+    headers,
+  } =
     headerInfo
   const result = []
 
@@ -100,8 +128,10 @@ function parseOneSheet(matrix) {
     const row = matrix[i]
     if (!row || row.length === 0) continue
 
+    const id =
+      idColIndex >= 0 ? String(row[idColIndex] ?? '').trim() : null
     const name = String(row[nameColIndex] ?? '').trim()
-    if (!name || isSummaryRow(name)) continue
+    if ((!id && !name) || isSummaryRow(name)) continue
 
     const subjects = {}
     CORE_SUBJECTS.forEach((subj) => {
@@ -125,7 +155,7 @@ function parseOneSheet(matrix) {
     const detail = buildExamDetail({ score, subjects })
     if (detail.score === null && !hasAnySubject(detail.subjects)) continue
 
-    result.push({ name, detail })
+    result.push({ id: id || null, name: name || id, detail })
   }
 
   return result
@@ -146,6 +176,7 @@ function findHeaderRow(matrix) {
     const nameColIndex = headers.findIndex((h) => isNameHeader(h))
     if (nameColIndex < 0) continue
 
+    const idColIndex = headers.findIndex((h) => isIdHeader(h))
     const subjectCols = mapSubjectColumns(headers, nameColIndex)
     const totalColIndex = findTotalColumn(headers, nameColIndex)
 
@@ -155,6 +186,7 @@ function findHeaderRow(matrix) {
     return {
       headerRowIndex: rowIdx,
       nameColIndex,
+      idColIndex,
       totalColIndex,
       subjectCols,
       headers,
@@ -221,6 +253,14 @@ function isNameHeader(header) {
   if (!h) return false
   return NAME_HEADERS.some(
     (key) => h === normalizeHeader(key) || h.includes('姓名') || h === 'name',
+  )
+}
+
+function isIdHeader(header) {
+  const h = normalizeHeader(header)
+  if (!h) return false
+  return ID_HEADERS.some(
+    (key) => h === normalizeHeader(key) || h.includes('学号') || h === 'id',
   )
 }
 

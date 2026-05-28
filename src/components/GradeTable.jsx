@@ -113,7 +113,7 @@ export default function GradeTable({ rows, onStudentClick }) {
           </thead>
           <tbody className="divide-y divide-slate-100">
             {sortedRows.map((row) => (
-              <tr key={row.name} className="hover:bg-slate-50/80">
+              <tr key={row.studentId || row.name} className="hover:bg-slate-50/80">
                 <td className="px-4 py-3">
                   <button
                     type="button"
