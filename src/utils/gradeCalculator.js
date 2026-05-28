@@ -5,6 +5,7 @@ import {
   buildExamDetail,
 } from './subjects'
 import { normalizeExamRecord, toSafeNumber } from './normalizeExam'
+import { sortExamNames } from './examOrder'
 
 export { toSafeNumber, normalizeExamRecord }
 
@@ -13,13 +14,15 @@ export { toSafeNumber, normalizeExamRecord }
  * imported.rows: { id?: string|null, name: string, exams: { [sheet名]: examDetail } }
  */
 export function mergeImportedGrades(existing, imported) {
-  const examOrder = [...(existing.examOrder || [])]
+  let examOrder = [...(existing.examOrder || [])]
   const students = JSON.parse(JSON.stringify(existing.students || {}))
 
   imported.examNames.forEach((exam) => {
     const key = String(exam).trim()
     if (key && !examOrder.includes(key)) examOrder.push(key)
   })
+  // V3.1：把考试时间线强制整理成“从早到晚”的正序
+  examOrder = sortExamNames(examOrder)
 
   imported.rows.forEach(({ id, name, exams }) => {
     const studentId = String(id || name).trim()

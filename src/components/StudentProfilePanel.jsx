@@ -7,6 +7,7 @@ import {
   RadarChart,
   PolarAngleAxis,
   PolarGrid,
+  PolarRadiusAxis,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -40,9 +41,15 @@ export default function StudentProfilePanel({ gradeData, row }) {
     const subjects = latestDetail?.subjects || {}
     return CORE_SUBJECTS.map((s) => ({
       subject: s,
-      score: Number(subjects[s] ?? 0) || 0,
+      // 雷达图必须是数字；缺考用 0，避免 null/undefined 导致不渲染
+      score: Number.isFinite(Number(subjects[s])) ? Number(subjects[s]) : 0,
     }))
   }, [latestDetail])
+
+  const hasRadar = useMemo(() => {
+    // 只要六科里任意一科 > 0，就认为有内容（否则雷达会“缩成一个点”看起来像空白）
+    return radarData.some((d) => Number(d.score) > 0)
+  }, [radarData])
 
   const rankSeries = useMemo(() => {
     if (!row?.studentId) return []
@@ -76,26 +83,34 @@ export default function StudentProfilePanel({ gradeData, row }) {
             各科雷达图（最近一次）
           </p>
           <div className="h-56">
-            <ResponsiveContainer width="100%" height="100%">
-              <RadarChart data={radarData}>
-                <PolarGrid stroke="#e2e8f0" />
-                <PolarAngleAxis
-                  dataKey="subject"
-                  tick={{ fontSize: 12, fill: '#64748b' }}
-                />
-                <Radar
-                  dataKey="score"
-                  stroke="#1e6fd9"
-                  fill="#1e6fd9"
-                  fillOpacity={0.18}
-                  isAnimationActive={false}
-                />
-                <Tooltip
-                  formatter={(v) => [`${v} 分`, '成绩']}
-                  labelFormatter={(l) => String(l)}
-                />
-              </RadarChart>
-            </ResponsiveContainer>
+            {hasRadar ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <RadarChart data={radarData}>
+                  <PolarGrid stroke="#e2e8f0" />
+                  <PolarAngleAxis
+                    dataKey="subject"
+                    tick={{ fontSize: 12, fill: '#64748b' }}
+                  />
+                  {/* 显式给一个常用的分数区间，避免某些情况下自动缩放导致“看起来空白” */}
+                  <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
+                  <Radar
+                    dataKey="score"
+                    stroke="#1e6fd9"
+                    fill="#1e6fd9"
+                    fillOpacity={0.18}
+                    isAnimationActive={false}
+                  />
+                  <Tooltip
+                    formatter={(v) => [`${v} 分`, '成绩']}
+                    labelFormatter={(l) => String(l)}
+                  />
+                </RadarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="flex h-full items-center justify-center text-sm text-slate-400">
+                暂无学科数据（最近一次考试没有解析到六科成绩）
+              </div>
+            )}
           </div>
         </div>
 
