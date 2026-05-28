@@ -8,35 +8,51 @@ export default function ImportGrades({ onImport, disabled }) {
   const inputRef = useRef(null)
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState({ type: '', text: '' })
+  const [progressText, setProgressText] = useState('')
 
   const handleFile = async (e) => {
-    const file = e.target.files?.[0]
+    const files = Array.from(e.target.files || [])
     e.target.value = ''
-    if (!file) return
+    if (!files.length) return
 
-    const ext = file.name.split('.').pop()?.toLowerCase()
-    if (!['xlsx', 'xls'].includes(ext)) {
-      setMessage({ type: 'error', text: '仅支持 .xlsx 或 .xls 格式' })
+    const bad = files.find((f) => {
+      const ext = f.name.split('.').pop()?.toLowerCase()
+      return !['xlsx', 'xls'].includes(ext)
+    })
+    if (bad) {
+      setMessage({
+        type: 'error',
+        text: `文件「${bad.name}」格式不支持，仅支持 .xlsx 或 .xls`,
+      })
       return
     }
 
     setLoading(true)
     setMessage({ type: '', text: '' })
+    setProgressText('')
 
     // 让 Loading 先渲染一帧，再执行较重的解析
     await new Promise((r) => requestAnimationFrame(() => r()))
 
     try {
-      const parsed = await parseGradeExcel(file)
-      await onImport(parsed)
+      // 多文件解析：逐个解析，避免一次性卡死
+      const parsedList = []
+      for (let i = 0; i < files.length; i++) {
+        setProgressText(`正在解析：${i + 1}/${files.length}（${files[i].name}）`)
+        const parsed = await parseGradeExcel(files[i])
+        parsedList.push(parsed)
+      }
+
+      await onImport(parsedList)
       setMessage({
         type: 'success',
-        text: `导入成功：${parsed.rows.length} 名学生，${parsed.examNames.length} 次考试（含各科明细）`,
+        text: `导入成功：共 ${files.length} 个文件（已合并分析）`,
       })
     } catch (err) {
       setMessage({ type: 'error', text: err.message || '导入失败' })
     } finally {
       setLoading(false)
+      setProgressText('')
     }
   }
 
@@ -53,7 +69,7 @@ export default function ImportGrades({ onImport, disabled }) {
             正在解析 Excel，请稍候…
           </p>
           <p className="mt-2 text-sm text-slate-200">
-            文件较大时可能需要几秒钟
+            {progressText || '文件较大时可能需要几秒钟'}
           </p>
         </div>
       )}
@@ -63,6 +79,7 @@ export default function ImportGrades({ onImport, disabled }) {
           ref={inputRef}
           type="file"
           accept=".xlsx,.xls"
+          multiple
           className="hidden"
           onChange={handleFile}
         />
@@ -75,7 +92,7 @@ export default function ImportGrades({ onImport, disabled }) {
           {loading ? '解析中…' : '导入成绩'}
         </button>
         <span className="text-sm text-slate-500">
-          支持多 Sheet：每个工作表名称即考试名，表内需有「姓名」列
+          支持一次选多个文件；每个文件可含多 Sheet（Sheet 名=考试名，表内需有「姓名」或「学号」列）
         </span>
         {message.text && (
           <p

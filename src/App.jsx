@@ -2,6 +2,9 @@ import { useCallback, useMemo, useState, useEffect, lazy, Suspense } from 'react
 import ImportGrades from './components/ImportGrades'
 import GradeTable from './components/GradeTable'
 import ErrorBoundary from './components/ErrorBoundary'
+import StudentSearch from './components/StudentSearch'
+import StudentProfilePanel from './components/StudentProfilePanel'
+import ClassSummaryCards from './components/ClassSummaryCards'
 import { loadGradeData, saveGradeData, clearGradeData } from './utils/gradeStorage'
 import { mergeImportedGrades, buildDashboardRows } from './utils/gradeCalculator'
 
@@ -11,6 +14,7 @@ const StudentModal = lazy(() => import('./components/StudentModal'))
 export default function App() {
   const [gradeData, setGradeData] = useState(() => loadGradeData())
   const [selectedStudent, setSelectedStudent] = useState(null)
+  const [focusedStudent, setFocusedStudent] = useState(null)
 
   useEffect(() => {
     saveGradeData(gradeData)
@@ -21,8 +25,16 @@ export default function App() {
     [gradeData],
   )
 
-  const handleImport = useCallback(async (parsed) => {
-    setGradeData((prev) => mergeImportedGrades(prev, parsed))
+  /**
+   * V3.1：支持一次导入多个文件（parsedList 是 parseGradeExcel 的结果数组）
+   */
+  const handleImport = useCallback(async (parsedList) => {
+    setGradeData((prev) => {
+      return (parsedList || []).reduce(
+        (acc, parsed) => mergeImportedGrades(acc, parsed),
+        prev,
+      )
+    })
   }, [])
 
   const handleClear = () => {
@@ -32,7 +44,16 @@ export default function App() {
     clearGradeData()
     setGradeData({ examOrder: [], students: {} })
     setSelectedStudent(null)
+    setFocusedStudent(null)
   }
+
+  const tableRows = useMemo(() => {
+    // 如果选中了搜索结果，则表格只显示该生，方便老师专注查看
+    if (focusedStudent?.studentId) {
+      return dashboardRows.filter((r) => r.studentId === focusedStudent.studentId)
+    }
+    return dashboardRows
+  }, [dashboardRows, focusedStudent])
 
   return (
     <ErrorBoundary>
@@ -69,15 +90,32 @@ export default function App() {
             <h2 className="mb-4 text-lg font-semibold text-slate-700">
               班级成绩概览
             </h2>
-            {gradeData.examOrder.length > 0 && (
-              <p className="mb-3 text-sm text-slate-500">
-                已记录考试（按时间顺序）：
-                {gradeData.examOrder.join(' → ')}
-              </p>
+            <div className="mb-4 flex flex-col gap-3">
+              <ClassSummaryCards gradeData={gradeData} />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                {gradeData.examOrder.length > 0 && (
+                  <p className="text-sm text-slate-500">
+                    已记录考试（按时间顺序）：{gradeData.examOrder.join(' → ')}
+                  </p>
+                )}
+                <StudentSearch
+                  rows={dashboardRows}
+                  selectedId={focusedStudent?.studentId || null}
+                  onSelect={(row) => setFocusedStudent(row)}
+                  onClear={() => setFocusedStudent(null)}
+                />
+              </div>
+            </div>
+
+            {focusedStudent && (
+              <StudentProfilePanel gradeData={gradeData} row={focusedStudent} />
             )}
             <GradeTable
-              rows={dashboardRows}
-              onStudentClick={setSelectedStudent}
+              rows={tableRows}
+              onStudentClick={(row) => {
+                setSelectedStudent(row)
+                setFocusedStudent(row)
+              }}
             />
           </section>
         </main>
